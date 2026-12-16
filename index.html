@@ -836,6 +836,57 @@
                 setTimeout(() => setReportCopyStatus(null), 2500);
             };
 
+            // ★ 파일로 저장: '다른 이름으로 저장' 창(다운로드 폴더에서 시작)을 띄워 PNG로 저장
+            //    바탕화면 프로그램은 일반 다운로드를 막기 때문에 저장 창 방식을 먼저 시도하고, 안 되면 일반 다운로드를 시도
+            const [reportSaveStatus, setReportSaveStatus] = useState(null); // null | 'ok' | 'fail'
+            const saveReportFile = async () => {
+                const fileName = `출결복무현황_${todayStr}.png`;
+                const makeBlob = async () => {
+                    if (document.fonts && document.fonts.ready) { await document.fonts.ready; }
+                    const canvas = drawReportCanvas();
+                    return await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('이미지 생성 실패')), 'image/png'));
+                };
+                const flash = (st) => { setReportSaveStatus(st); setTimeout(() => setReportSaveStatus(null), 2500); };
+                if (window.showSaveFilePicker) {
+                    let handle;
+                    try {
+                        // 저장 창은 버튼을 누른 직후에 열어야 하므로 이미지보다 먼저 띄움
+                        handle = await window.showSaveFilePicker({
+                            suggestedName: fileName,
+                            startIn: 'downloads',
+                            types: [{ description: 'PNG 이미지', accept: { 'image/png': ['.png'] } }]
+                        });
+                    } catch (e) {
+                        if (e && e.name === 'AbortError') return; // 저장 창에서 취소를 누른 경우
+                        console.error('Save Picker Error:', e);
+                        handle = null;
+                    }
+                    if (handle) {
+                        try {
+                            const blob = await makeBlob();
+                            const writable = await handle.createWritable();
+                            await writable.write(blob);
+                            await writable.close();
+                            flash('ok');
+                        } catch (e) { console.error('Save Write Error:', e); flash('fail'); }
+                        return;
+                    }
+                }
+                // 저장 창을 쓸 수 없는 경우: 일반 다운로드 시도
+                try {
+                    const blob = await makeBlob();
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.download = fileName;
+                    link.href = url;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 5000);
+                    flash('fail-maybe');
+                } catch (e) { console.error('Download Error:', e); flash('fail'); }
+            };
+
             const prioritizedEvalData = useMemo(() => {
                 if (!evalData.length) return [];
                 const finishedRows = data.completedEvalRows || [], subjectOrder = ['국어', '수학', '통합'];
@@ -1458,6 +1509,10 @@
                             <div className="flex items-center justify-between mb-3">
                                 <h2 className="font-black text-[16px] text-slate-800">출결 및 복무 현황 (전체 기간)</h2>
                                 <div className="flex gap-2">
+                                    <button onClick={saveReportFile} className={`px-3 h-7 text-white rounded text-[11px] font-black flex items-center gap-1 transition-colors ${reportSaveStatus === 'ok' ? 'bg-emerald-600' : reportSaveStatus === 'fail' ? 'bg-red-500' : reportSaveStatus === 'fail-maybe' ? 'bg-amber-600' : 'bg-slate-700'}`}>
+                                        <Icon name={reportSaveStatus === 'ok' ? 'check' : 'download'} size={11}/>
+                                        {reportSaveStatus === 'ok' ? '저장됨' : reportSaveStatus === 'fail' ? '저장 실패' : reportSaveStatus === 'fail-maybe' ? '저장 창이 막혀 있음' : '파일로 저장'}
+                                    </button>
                                     <button onClick={copyReportImage} className={`px-3 h-7 text-white rounded text-[11px] font-black flex items-center gap-1 transition-colors ${reportCopyStatus === 'ok' ? 'bg-emerald-600' : reportCopyStatus === 'fail' ? 'bg-red-500' : 'bg-indigo-600'}`}>
                                         <Icon name={reportCopyStatus === 'ok' ? 'check' : 'copy'} size={11}/>
                                         {reportCopyStatus === 'ok' ? '복사됨 · Ctrl+V로 붙여넣기' : reportCopyStatus === 'fail' ? '복사 실패' : '이미지 복사'}

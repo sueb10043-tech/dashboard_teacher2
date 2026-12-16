@@ -406,6 +406,7 @@
             useAutoZoom();
             const attScroll = useDragScroll();
             const evalScroll = useDragScroll();
+            const reportScroll = useDragScroll(); // ★ 출결·복무 현황 창도 끌어서 스크롤
             const [now, setNow] = useState(new Date()); 
             const [data, setData] = useState({ monthlyData: {}, routines: [], waterTarget: 2000, waterHistory: {}, waterHistoryLogs: {}, generalMemo: '', evaluationMemo: '', schoolInfo: null, dDayDate: "", dDayTitle: "", links: [], completedEvalRows: [] });
             const [budgetData, setBudgetData] = useState({ budgets: [] });
@@ -819,15 +820,20 @@
                 return canvas;
             };
 
-            const saveReportAsImage = async () => {
+            // ★ 바탕화면 프로그램에서는 파일 다운로드가 막혀 있으므로, 이미지를 클립보드에 복사 (Ctrl+V로 붙여넣기)
+            const [reportCopyStatus, setReportCopyStatus] = useState(null); // null | 'ok' | 'fail'
+            const copyReportImage = async () => {
                 try {
                     if (document.fonts && document.fonts.ready) { await document.fonts.ready; }
                     const canvas = drawReportCanvas();
-                    const link = document.createElement('a');
-                    link.download = `출결복무현황_${todayStr}.png`;
-                    link.href = canvas.toDataURL('image/png');
-                    link.click();
-                } catch (e) { console.error('Report Image Error:', e); }
+                    const blobPromise = new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('이미지 생성 실패')), 'image/png'));
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+                    setReportCopyStatus('ok');
+                } catch (e) {
+                    console.error('Report Copy Error:', e);
+                    setReportCopyStatus('fail');
+                }
+                setTimeout(() => setReportCopyStatus(null), 2500);
             };
 
             const prioritizedEvalData = useMemo(() => {
@@ -1448,11 +1454,14 @@
                     )}
 
                     {showReport && (
-                        <div className="popover-base p-4" style={{ position: 'fixed', top: '60px', left: '440px', width: '1040px', maxHeight: '950px', overflowY: 'auto', zIndex: 6000 }}>
+                        <div {...reportScroll} className="popover-base p-4 hide-scrollbar" style={{ position: 'fixed', top: '60px', left: '440px', width: '1040px', maxHeight: '950px', overflowY: 'auto', zIndex: 6000, cursor: 'grab' }}>
                             <div className="flex items-center justify-between mb-3">
                                 <h2 className="font-black text-[16px] text-slate-800">출결 및 복무 현황 (전체 기간)</h2>
                                 <div className="flex gap-2">
-                                    <button onClick={saveReportAsImage} className="px-3 h-7 bg-indigo-600 text-white rounded text-[11px] font-black flex items-center gap-1"><Icon name="download" size={11}/>이미지로 저장</button>
+                                    <button onClick={copyReportImage} className={`px-3 h-7 text-white rounded text-[11px] font-black flex items-center gap-1 transition-colors ${reportCopyStatus === 'ok' ? 'bg-emerald-600' : reportCopyStatus === 'fail' ? 'bg-red-500' : 'bg-indigo-600'}`}>
+                                        <Icon name={reportCopyStatus === 'ok' ? 'check' : 'copy'} size={11}/>
+                                        {reportCopyStatus === 'ok' ? '복사됨 · Ctrl+V로 붙여넣기' : reportCopyStatus === 'fail' ? '복사 실패' : '이미지 복사'}
+                                    </button>
                                     <button onClick={()=>setShowReport(false)} className="px-3 h-7 bg-slate-100 text-slate-600 rounded text-[11px] font-black">닫기</button>
                                 </div>
                             </div>
